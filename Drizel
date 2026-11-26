@@ -1,0 +1,1026 @@
+
+"""
+
+Name: Fosu Estella
+Index Number: 2526405123
+====================================================
+                  DRIZELPAY
+          DIGITAL MOBILE MONEY SYSTEM
+====================================================
+
+Developer: Marima Drizel
+Account Number: 0563337879
+Course: Python Programming - Level 200
+
+Features:
+1. Personal and Merchant Accounts
+2. Deposit and Withdrawal
+3. Money Transfers
+4. Merchant Transaction Fees
+5. Transaction History
+6. JSON Data Storage
+7. Graphical User Interface
+====================================================
+"""
+
+import json
+import math
+import tkinter as tk
+
+from datetime import datetime
+from tkinter import ttk, messagebox
+
+
+# ==================================================
+# PART 1: APPLICATION SETTINGS
+# ==================================================
+
+DATA_FILE = "drizelpay_data.json"
+
+MERCHANT_FEE_RATE = 0.01
+
+PURPLE = "#4527A0"
+LIGHT_PURPLE = "#F3F0FF"
+GOLD = "#FFD54F"
+WHITE = "#FFFFFF"
+DARK = "#25213A"
+GREY = "#777099"
+
+
+# ==================================================
+# PART 2: CUSTOM EXCEPTION
+# ==================================================
+
+class InsufficientFunds(Exception):
+    """Raised when an account has insufficient funds."""
+    pass
+
+
+# ==================================================
+# PART 3: TRANSACTION CLASS
+# ==================================================
+
+class Transaction:
+
+    """Stores individual transaction information."""
+
+    def __init__(
+        self,
+        kind,
+        amount,
+        fee,
+        balance_after,
+        note="",
+        time=None
+    ):
+
+        self.kind = kind
+        self.amount = amount
+        self.fee = fee
+        self.balance_after = balance_after
+        self.note = note
+
+        self.time = time or datetime.now().strftime(
+            "%d %b %Y, %H:%M"
+        )
+
+    def to_dict(self):
+
+        return {
+            "kind": self.kind,
+            "amount": self.amount,
+            "fee": self.fee,
+            "balance_after": self.balance_after,
+            "note": self.note,
+            "time": self.time
+        }
+
+    def __str__(self):
+
+        return (
+            f"{self.time} | {self.kind} | "
+            f"GH₵{self.amount:.2f} | "
+            f"Balance: GH₵{self.balance_after:.2f}"
+        )
+
+
+# ==================================================
+# PART 4: PERSONAL ACCOUNT CLASS
+# ==================================================
+
+class Account:
+
+    """Represents a personal DrizelPay account."""
+
+    def __init__(self, name, email, phone, balance=0.0):
+
+        self.name = name
+        self.email = email
+        self.phone = phone
+
+        self.balance = round(float(balance), 2)
+
+        if not math.isfinite(self.balance) or self.balance < 0:
+            raise ValueError("Invalid starting balance.")
+
+        self.history = []
+
+    def account_type(self):
+
+        return "Personal"
+
+    def fee_for(self, amount):
+
+        """Personal accounts do not pay transaction fees."""
+
+        return 0.0
+
+    def check_amount(self, amount):
+
+        if not math.isfinite(amount) or amount <= 0:
+
+            raise ValueError(
+                "Enter an amount greater than zero."
+            )
+
+    # ---------------- DEPOSIT ----------------
+
+    def deposit(self, amount, kind="Deposit", note=""):
+
+        self.check_amount(amount)
+
+        self.balance = round(
+            self.balance + amount, 2
+        )
+
+        self.history.append(
+
+            Transaction(
+                kind,
+                amount,
+                0.0,
+                self.balance,
+                note
+            )
+
+        )
+
+    # ---------------- WITHDRAW ----------------
+
+    def withdraw(self, amount, kind="Withdraw", note=""):
+
+        self.check_amount(amount)
+
+        fee = self.fee_for(amount)
+
+        total = round(amount + fee, 2)
+
+        if total > self.balance:
+
+            raise InsufficientFunds(
+                f"Insufficient funds!\n\n"
+                f"Amount: GH₵{amount:.2f}\n"
+                f"Fee: GH₵{fee:.2f}\n"
+                f"Total required: GH₵{total:.2f}\n"
+                f"Available: GH₵{self.balance:.2f}"
+            )
+
+        self.balance = round(
+            self.balance - total, 2
+        )
+
+        self.history.append(
+
+            Transaction(
+                kind,
+                amount,
+                fee,
+                self.balance,
+                note
+            )
+
+        )
+
+    # ---------------- TRANSFER ----------------
+
+    def transfer_to(self, other, amount):
+
+        self.check_amount(amount)
+
+        if other is self:
+
+            raise ValueError(
+                "You cannot transfer money to yourself."
+            )
+
+        fee = self.fee_for(amount)
+
+        total = round(amount + fee, 2)
+
+        if total > self.balance:
+
+            raise InsufficientFunds(
+                "You do not have enough money for this transfer."
+            )
+
+        self.withdraw(
+            amount,
+            kind="Sent",
+            note=f"To {other.name}"
+        )
+
+        other.deposit(
+            amount,
+            kind="Received",
+            note=f"From {self.name}"
+        )
+
+    # ---------------- ACCOUNT DATA ----------------
+
+    def to_dict(self):
+
+        return {
+
+            "type": "personal",
+            "name": self.name,
+            "email": self.email,
+            "phone": self.phone,
+            "balance": self.balance,
+
+            "history": [
+                transaction.to_dict()
+                for transaction in self.history
+            ]
+
+        }
+
+    def __str__(self):
+
+        return (
+            f"{self.name} ({self.phone}) "
+            f"- GH₵{self.balance:.2f}"
+        )
+
+
+# ==================================================
+# PART 5: MERCHANT ACCOUNT CLASS
+# ==================================================
+
+class MerchantAccount(Account):
+
+    """Merchant accounts inherit from personal accounts."""
+
+    def __init__(
+        self,
+        name,
+        email,
+        phone,
+        business,
+        balance=0.0
+    ):
+
+        super().__init__(
+            name,
+            email,
+            phone,
+            balance
+        )
+
+        self.business = business
+
+    def account_type(self):
+
+        return "Merchant"
+
+    def fee_for(self, amount):
+
+        return round(
+            amount * MERCHANT_FEE_RATE, 2
+        )
+
+    def to_dict(self):
+
+        data = super().to_dict()
+
+        data["type"] = "merchant"
+        data["business"] = self.business
+
+        return data
+
+    def __str__(self):
+
+        return (
+            f"{self.business} | Merchant "
+            f"({self.phone}) - GH₵{self.balance:.2f}"
+        )
+
+
+# ==================================================
+# PART 6: JSON FILE MANAGEMENT
+# ==================================================
+
+def account_from_dict(data):
+
+    """Converts saved JSON information into account objects."""
+
+    if data["type"] == "merchant":
+
+        account = MerchantAccount(
+            data["name"],
+            data.get("email", ""),
+            data["phone"],
+            data["business"],
+            data["balance"]
+        )
+
+    else:
+
+        account = Account(
+            data["name"],
+            data.get("email", ""),
+            data["phone"],
+            data["balance"]
+        )
+
+    account.history = [
+
+        Transaction(**item)
+
+        for item in data.get("history", [])
+
+    ]
+
+    return account
+
+
+def save_accounts(accounts):
+
+    """Saves account information into a JSON file."""
+
+    with open(DATA_FILE, "w") as file:
+
+        json.dump(
+            [
+                account.to_dict()
+                for account in accounts.values()
+            ],
+            file,
+            indent=4
+        )
+
+
+def load_accounts():
+
+    """Loads accounts or creates demonstration accounts."""
+
+    try:
+
+        with open(DATA_FILE, "r") as file:
+
+            data = json.load(file)
+
+        if not isinstance(data, list):
+            raise ValueError("Invalid account data.")
+
+        accounts = [
+            account_from_dict(item)
+            for item in data
+        ]
+
+        result = {
+            account.phone: account
+            for account in accounts
+        }
+
+        return result
+
+    except FileNotFoundError:
+
+        pass
+
+    except (json.JSONDecodeError, ValueError, KeyError, TypeError):
+
+        pass
+
+    # DEMONSTRATION ACCOUNTS
+
+    accounts = [
+
+        Account(
+            "Marima Drizel",
+            "marima@gmail.com",
+            "0563337879",
+            1500.00
+        ),
+
+        Account(
+            "Kofi Boateng",
+            "kofi@gmail.com",
+            "0553334444",
+            750.00
+        ),
+
+        MerchantAccount(
+            "Akosua Darko",
+            "akosua@gmail.com",
+            "0205556666",
+            "Auntie Akos Chop Bar",
+            3000.00
+        )
+
+    ]
+
+    result = {
+        account.phone: account
+        for account in accounts
+    }
+
+    save_accounts(result)
+
+    return result
+
+
+# ==================================================
+# PART 7: MAIN APPLICATION
+# ==================================================
+
+class DrizelPay:
+
+    """Main graphical interface of DrizelPay."""
+
+    def __init__(self, root):
+
+        self.root = root
+
+        self.accounts = load_accounts()
+
+        self.current = None
+
+        self.root.title(
+            "DrizelPay | Digital Wallet"
+        )
+
+        self.root.geometry("900x720")
+
+        self.root.resizable(False, False)
+
+        self.root.configure(bg=LIGHT_PURPLE)
+
+        self.create_interface()
+
+        self.refresh_picker()
+
+        if self.phones:
+
+            self.picker.current(0)
+
+            self.on_pick()
+
+        self.root.protocol(
+            "WM_DELETE_WINDOW",
+            self.close_application
+        )
+
+    # ==================================================
+    # INTERFACE DESIGN
+    # ==================================================
+
+    def create_interface(self):
+
+        # HEADER
+
+        header = tk.Frame(
+            self.root,
+            bg=PURPLE,
+            height=115
+        )
+
+        header.pack(fill="x")
+
+        tk.Label(
+            header,
+            text="DRIZELPAY",
+            font=("Segoe UI", 28, "bold"),
+            bg=PURPLE,
+            fg=GOLD
+        ).pack(pady=(15, 0))
+
+        tk.Label(
+            header,
+            text="Your Money. Your Control.",
+            font=("Segoe UI", 11, "italic"),
+            bg=PURPLE,
+            fg=WHITE
+        ).pack()
+
+        # ACCOUNT SELECTOR
+
+        selector = tk.Frame(
+            self.root,
+            bg=LIGHT_PURPLE
+        )
+
+        selector.pack(pady=15)
+
+        tk.Label(
+            selector,
+            text="WALLET ACCOUNT",
+            font=("Segoe UI", 10, "bold"),
+            bg=LIGHT_PURPLE,
+            fg=GREY
+        ).pack(side="left", padx=8)
+
+        self.picker = ttk.Combobox(
+            selector,
+            width=55,
+            state="readonly"
+        )
+
+        self.picker.pack(side="left")
+
+        self.picker.bind(
+            "<<ComboboxSelected>>",
+            self.on_pick
+        )
+
+        # BALANCE CARD
+
+        card = tk.Frame(
+            self.root,
+            bg=PURPLE,
+            padx=25,
+            pady=20
+        )
+
+        card.pack(
+            padx=35,
+            pady=8,
+            fill="x"
+        )
+
+        tk.Label(
+            card,
+            text="AVAILABLE WALLET BALANCE",
+            font=("Segoe UI", 10, "bold"),
+            bg=PURPLE,
+            fg="#D1C4E9"
+        ).pack(anchor="w")
+
+        self.name_label = tk.Label(
+            card,
+            text="",
+            font=("Segoe UI", 13, "bold"),
+            bg=PURPLE,
+            fg=WHITE
+        )
+
+        self.name_label.pack(
+            anchor="w",
+            pady=(10, 3)
+        )
+
+        self.balance_label = tk.Label(
+            card,
+            text="GH₵ 0.00",
+            font=("Segoe UI", 32, "bold"),
+            bg=PURPLE,
+            fg=GOLD
+        )
+
+        self.balance_label.pack(anchor="w")
+
+        # TRANSACTION SECTION
+
+        section = tk.Frame(
+            self.root,
+            bg=LIGHT_PURPLE
+        )
+
+        section.pack(pady=12)
+
+        tk.Label(
+            section,
+            text="MAKE A TRANSACTION",
+            font=("Segoe UI", 13, "bold"),
+            bg=LIGHT_PURPLE,
+            fg=PURPLE
+        ).pack(pady=8)
+
+        # AMOUNT
+
+        form = tk.Frame(
+            section,
+            bg=LIGHT_PURPLE
+        )
+
+        form.pack()
+
+        tk.Label(
+            form,
+            text="Amount (GH₵)",
+            font=("Segoe UI", 10),
+            bg=LIGHT_PURPLE
+        ).grid(row=0, column=0, padx=10, pady=7)
+
+        self.amount_entry = tk.Entry(
+            form,
+            width=25,
+            font=("Segoe UI", 11),
+            relief="solid",
+            bd=1
+        )
+
+        self.amount_entry.grid(
+            row=0,
+            column=1,
+            pady=7
+        )
+
+        tk.Label(
+            form,
+            text="Recipient Number",
+            font=("Segoe UI", 10),
+            bg=LIGHT_PURPLE
+        ).grid(row=1, column=0, padx=10, pady=7)
+
+        self.phone_entry = tk.Entry(
+            form,
+            width=25,
+            font=("Segoe UI", 11),
+            relief="solid",
+            bd=1
+        )
+
+        self.phone_entry.grid(
+            row=1,
+            column=1,
+            pady=7
+        )
+
+        # TRANSACTION BUTTONS
+
+        buttons = tk.Frame(
+            self.root,
+            bg=LIGHT_PURPLE
+        )
+
+        buttons.pack(pady=12)
+
+        button_options = [
+
+            ("DEPOSIT", self.on_deposit),
+
+            ("WITHDRAW", self.on_withdraw),
+
+            ("SEND MONEY", self.on_send)
+
+        ]
+
+        for label, command in button_options:
+
+            tk.Button(
+                buttons,
+                text=label,
+                command=command,
+                width=15,
+                bg=PURPLE,
+                fg=WHITE,
+                activebackground=GOLD,
+                activeforeground=PURPLE,
+                font=("Segoe UI", 9, "bold"),
+                relief="flat",
+                cursor="hand2",
+                pady=9
+            ).pack(
+                side="left",
+                padx=7
+            )
+
+        # TRANSACTION HISTORY
+
+        tk.Label(
+            self.root,
+            text="RECENT TRANSACTIONS",
+            font=("Segoe UI", 14, "bold"),
+            bg=LIGHT_PURPLE,
+            fg=PURPLE
+        ).pack(pady=10)
+
+        columns = (
+            "time",
+            "kind",
+            "amount",
+            "fee",
+            "balance",
+            "note"
+        )
+
+        self.table = ttk.Treeview(
+            self.root,
+            columns=columns,
+            show="headings",
+            height=9
+        )
+
+        headings = {
+
+            "time": "Date / Time",
+            "kind": "Type",
+            "amount": "Amount",
+            "fee": "Fee",
+            "balance": "Balance",
+            "note": "Details"
+
+        }
+
+        widths = {
+
+            "time": 135,
+            "kind": 90,
+            "amount": 95,
+            "fee": 65,
+            "balance": 100,
+            "note": 180
+
+        }
+
+        for column in columns:
+
+            self.table.heading(
+                column,
+                text=headings[column]
+            )
+
+            self.table.column(
+                column,
+                width=widths[column],
+                anchor="center"
+            )
+
+        self.table.pack(
+            padx=20,
+            pady=8
+        )
+
+        # FOOTER
+
+        tk.Label(
+            self.root,
+            text="DRIZELPAY © 2026 | Digital Wallet Management System",
+            font=("Segoe UI", 9),
+            bg=LIGHT_PURPLE,
+            fg=GREY
+        ).pack(pady=12)
+
+    # ==================================================
+    # HELPER FUNCTIONS
+    # ==================================================
+
+    def refresh_picker(self):
+
+        self.phones = list(self.accounts.keys())
+
+        self.picker["values"] = [
+
+            str(self.accounts[phone])
+
+            for phone in self.phones
+
+        ]
+
+    def read_amount(self):
+
+        text = self.amount_entry.get().strip()
+
+        try:
+
+            amount = float(text)
+
+        except ValueError:
+
+            raise ValueError(
+                "Please enter a valid amount."
+            )
+
+        if not math.isfinite(amount) or amount <= 0:
+
+            raise ValueError(
+                "Amount must be greater than zero."
+            )
+
+        return round(amount, 2)
+
+    # ==================================================
+    # REFRESH DASHBOARD
+    # ==================================================
+
+    def refresh(self):
+
+        account = self.current
+
+        self.name_label.config(
+
+            text=(
+                f"{account.name} | "
+                f"{account.phone} | "
+                f"{account.account_type()}"
+            )
+
+        )
+
+        self.balance_label.config(
+
+            text=f"GH₵ {account.balance:,.2f}"
+
+        )
+
+        # Clear transaction table
+
+        self.table.delete(
+            *self.table.get_children()
+        )
+
+        # Display latest transaction first
+
+        for transaction in reversed(account.history):
+
+            self.table.insert(
+
+                "",
+
+                "end",
+
+                values=(
+
+                    transaction.time,
+
+                    transaction.kind,
+
+                    f"{transaction.amount:.2f}",
+
+                    f"{transaction.fee:.2f}",
+
+                    f"{transaction.balance_after:.2f}",
+
+                    transaction.note
+
+                )
+
+            )
+
+        # Preserve selected account
+
+        index = self.picker.current()
+
+        self.refresh_picker()
+
+        if index >= 0:
+
+            self.picker.current(index)
+
+        # Save account information
+
+        save_accounts(self.accounts)
+
+    # ==================================================
+    # ACCOUNT SELECTION
+    # ==================================================
+
+    def on_pick(self, event=None):
+
+        index = self.picker.current()
+
+        if index < 0:
+
+            return
+
+        phone = self.phones[index]
+
+        self.current = self.accounts[phone]
+
+        self.refresh()
+
+    # ==================================================
+    # ERROR HANDLING
+    # ==================================================
+
+    def run_safely(self, action):
+
+        try:
+
+            action()
+
+            self.refresh()
+
+            messagebox.showinfo(
+                "DrizelPay",
+                "Transaction completed successfully!"
+            )
+
+        except InsufficientFunds as error:
+
+            messagebox.showerror(
+                "Insufficient Funds",
+                str(error)
+            )
+
+        except ValueError as error:
+
+            messagebox.showerror(
+                "Invalid Transaction",
+                str(error)
+            )
+
+        except OSError as error:
+
+            messagebox.showerror(
+                "Storage Error",
+                str(error)
+            )
+
+    # ==================================================
+    # DEPOSIT
+    # ==================================================
+
+    def on_deposit(self):
+
+        def deposit():
+
+            amount = self.read_amount()
+
+            self.current.deposit(amount)
+
+        self.run_safely(deposit)
+
+    # ==================================================
+    # WITHDRAW
+    # ==================================================
+
+    def on_withdraw(self):
+
+        def withdraw():
+
+            amount = self.read_amount()
+
+            self.current.withdraw(amount)
+
+        self.run_safely(withdraw)
+
+    # ==================================================
+    # SEND MONEY
+    # ==================================================
+
+    def on_send(self):
+
+        def send():
+
+            phone = self.phone_entry.get().strip()
+
+            if phone not in self.accounts:
+
+                raise ValueError(
+                    "Recipient account does not exist."
+                )
+
+            amount = self.read_amount()
+
+            recipient = self.accounts[phone]
+
+            self.current.transfer_to(
+                recipient,
+                amount
+            )
+
+        self.run_safely(send)
+
+    # ==================================================
+    # CLOSE APPLICATION
+    # ==================================================
+
+    def close_application(self):
+
+        try:
+
+            save_accounts(self.accounts)
+
+            self.root.destroy()
+
+        except OSError as error:
+
+            messagebox.showerror(
+                "Save Error",
+                str(error)
+            )
+
+
+# ==================================================
+# PART 8: RUN APPLICATION
+# ==================================================
+
+if __name__ == "__main__":
+
+    root = tk.Tk()
+
+    app = DrizelPay(root)
+
+    root.mainloop()
